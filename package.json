@@ -1,0 +1,13 @@
+{
+  "name": "token-vol-notifier",
+  "version": "1.0.0",
+  "module": "src/index.ts",
+  "scripts": {
+    "start": "bun run src/index.ts",
+    "dev": "bun --watch run src/index.ts"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "@types/node": "^26.1.1"
+  }
+}
