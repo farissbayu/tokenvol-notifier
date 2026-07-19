@@ -16,7 +16,10 @@ async function fetchPage(mint: string, page: number): Promise<DlmmPoolsResponse 
 
   let res: Response;
   try {
-    res = await fetch(url, { headers: { "Content-Type": "application/json" } });
+    res = await fetch(url, {
+      headers: { "Content-Type": "application/json" },
+      signal: AbortSignal.timeout(10_000),
+    });
   } catch (err) {
     log.error(`[dlmmPools] Network error (page=${page})`, err);
     return null;

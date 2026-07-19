@@ -1,0 +1,43 @@
+{
+  "debug": false,
+  "pollIntervalMs": 60000,
+  "alert": {
+    "volume5mThreshold": 50000,
+    "cooldownMs": 900000
+  },
+  "meteora": {
+    "pageSize": 50,
+    "timeframe": "5m",
+    "category": "trending",
+    "minTokenAgeH": 6,
+    "maxTokenAgeH": 240,
+    "minMarketCap": 150000,
+    "maxMarketCap": null,
+    "minHolders": 500,
+    "maxHolders": null,
+    "minVolume": 500,
+    "maxVolume": null,
+    "minTvl": 10000,
+    "maxTvl": 150000,
+    "minBinStep": 80,
+    "maxBinStep": 125,
+    "minFeeActiveTvlRatio": 0.05,
+    "maxFeeActiveTvlRatio": null,
+    "minBaseOrganicScore": 75,
+    "maxBaseOrganicScore": null,
+    "minQuoteOrganicScore": 75,
+    "maxQuoteOrganicScore": null,
+    "filters": [
+      "base_token_has_critical_warnings=false",
+      "quote_token_has_critical_warnings=false",
+      "base_token_has_high_single_ownership=false",
+      "pool_type=dlmm"
+    ]
+  },
+  "gmgn": {
+    "requestDelayMs": 2500
+  },
+  "telegram": {
+    "enabled": false
+  }
+}

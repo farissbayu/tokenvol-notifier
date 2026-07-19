@@ -18,7 +18,7 @@ export async function rateLimitedRequest<T>(
   parseJson: (res: Response) => Promise<T>,
   label: string
 ): Promise<T | null> {
-  const maxAttempts = 5;
+  const maxAttempts = 3;
 
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     // Enforce jeda minimum sejak request terakhir

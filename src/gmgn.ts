@@ -27,6 +27,7 @@ export async function fetchTokenInfo(mint: string): Promise<GmgnTokenInfo | null
           "X-APIKEY": config.gmgnApiKey,
           "Content-Type": "application/json",
         },
+        signal: AbortSignal.timeout(3_000),
       }),
     (res) => res.json() as Promise<GmgnResponse>,
     mint

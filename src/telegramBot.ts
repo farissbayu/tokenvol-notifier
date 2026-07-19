@@ -1,0 +1,394 @@
+import { config, EDITABLE_FIELDS, getConfigValue, setConfigValue } from "./config";
+import {
+  sendTelegramMessage,
+  sendMessageWithKeyboard,
+  editMessageText,
+  answerCallbackQuery,
+  escapeHtml,
+  type InlineKeyboard,
+} from "./telegram";
+import { log } from "./logger";
+
+// ─── Tipe Telegram API ────────────────────────────────────────────────────────
+
+interface TelegramChat {
+  id: number;
+}
+
+interface TelegramMessage {
+  message_id: number;
+  chat: TelegramChat;
+  text?: string;
+}
+
+interface TelegramCallbackQuery {
+  id: string;
+  data?: string;
+  message?: TelegramMessage;
+  from: { id: number };
+}
+
+interface TelegramUpdate {
+  update_id: number;
+  message?: TelegramMessage;
+  callback_query?: TelegramCallbackQuery;
+}
+
+interface GetUpdatesResponse {
+  ok: boolean;
+  result: TelegramUpdate[];
+}
+
+// ─── State per chat ───────────────────────────────────────────────────────────
+
+interface Session {
+  awaitingField: string | null;
+  menuMessageId: number | null;
+}
+
+const sessions = new Map<string, Session>();
+
+function getSession(chatId: string): Session {
+  if (!sessions.has(chatId)) {
+    sessions.set(chatId, { awaitingField: null, menuMessageId: null });
+  }
+  return sessions.get(chatId)!;
+}
+
+// ─── Menu builder ─────────────────────────────────────────────────────────────
+
+function truncate(s: string, max: number): string {
+  return s.length > max ? s.slice(0, max - 1) + "…" : s;
+}
+
+function formatValue(v: unknown): string {
+  if (v === null) return "null";
+  if (typeof v === "boolean") return v ? "true" : "false";
+  if (typeof v === "number") {
+    // Format singkat untuk nilai besar
+    if (Math.abs(v) >= 1_000_000) return `${(v / 1_000_000).toFixed(1)}M`;
+    if (Math.abs(v) >= 1_000) return `${(v / 1_000).toFixed(0)}K`;
+    return String(v);
+  }
+  return String(v);
+}
+
+function buildMenuKeyboard(): InlineKeyboard {
+  const keyboard: InlineKeyboard = [];
+  let currentSection = "";
+  let rowBuffer: Array<{ text: string; callback_data: string }> = [];
+
+  const flushRow = () => {
+    if (rowBuffer.length > 0) {
+      keyboard.push([...rowBuffer]);
+      rowBuffer = [];
+    }
+  };
+
+  for (const field of EDITABLE_FIELDS) {
+    // Deteksi section dari path
+    const section = field.path.includes(".") ? field.path.split(".")[0] : "general";
+
+    if (section !== currentSection) {
+      flushRow();
+      // Header section sebagai tombol non-aktif
+      const sectionLabel: Record<string, string> = {
+        general: "⚙️ General",
+        alert: "🔔 Alert",
+        meteora: "🌊 Meteora",
+        gmgn: "📊 GMGN",
+        telegram: "📨 Telegram",
+      };
+      keyboard.push([{ text: `── ${sectionLabel[section] ?? section.toUpperCase()} ──`, callback_data: "noop" }]);
+      currentSection = section;
+    }
+
+    const val = getConfigValue(field.path);
+    // Ambil key pendek (tanpa prefix section)
+    const shortKey = field.path.includes(".") ? field.path.split(".").slice(1).join(".") : field.path;
+    const label = truncate(`${shortKey}: ${formatValue(val)}`, 30);
+    const btn = { text: label, callback_data: `set:${field.path}` };
+
+    rowBuffer.push(btn);
+    if (rowBuffer.length === 2) flushRow();
+  }
+  flushRow();
+
+  // Tombol close
+  keyboard.push([{ text: "❌ Close Menu", callback_data: "close" }]);
+
+  return keyboard;
+}
+
+function menuHeaderText(awaitingField: string | null): string {
+  if (awaitingField) {
+    const field = EDITABLE_FIELDS.find(f => f.path === awaitingField);
+    const val = getConfigValue(awaitingField);
+    return [
+      `<b>⚙️ Config Menu</b>`,
+      ``,
+      `📝 Kirim nilai baru untuk <code>${escapeHtml(awaitingField)}</code>`,
+      `Sekarang: <b>${escapeHtml(formatValue(val))}</b>`,
+      `<i>${escapeHtml(field?.description ?? "")}</i>`,
+      ``,
+      `Ketik nilai atau /cancel untuk batal.`,
+    ].join("\n");
+  }
+  return `<b>⚙️ Config Menu</b>\n\nPilih field yang ingin diubah:`;
+}
+
+// ─── Render menu (kirim baru atau edit existing) ──────────────────────────────
+
+async function renderMenu(session: Session): Promise<void> {
+  const keyboard = buildMenuKeyboard();
+  const text = menuHeaderText(session.awaitingField);
+
+  if (session.menuMessageId) {
+    await editMessageText(session.menuMessageId, text, keyboard);
+  } else {
+    const msgId = await sendMessageWithKeyboard(text, keyboard);
+    session.menuMessageId = msgId;
+  }
+}
+
+// ─── Command handlers ─────────────────────────────────────────────────────────
+
+async function handleHelp(): Promise<void> {
+  const text = [
+    "<b>📋 Command yang tersedia:</b>",
+    "",
+    "<b>/menu</b> — buka menu interaktif untuk ubah config",
+    "<b>/config</b> — tampilkan semua nilai config",
+    "<b>/get &lt;field&gt;</b> — lihat nilai satu field",
+    "<b>/set &lt;field&gt; &lt;value&gt;</b> — ubah nilai field",
+    "<b>/help</b> — tampilkan pesan ini",
+    "",
+    "<b>Contoh:</b>",
+    "<code>/set alert.volume5mThreshold 30000</code>",
+    "<code>/set meteora.minMarketCap null</code>",
+  ].join("\n");
+  await sendTelegramMessage(text);
+}
+
+async function handleConfig(): Promise<void> {
+  const lines: string[] = ["<b>⚙️ Config saat ini:</b>", ""];
+  let lastSection = "";
+
+  for (const field of EDITABLE_FIELDS) {
+    const section = field.path.includes(".") ? field.path.split(".")[0] : "root";
+    if (section !== lastSection) {
+      if (lastSection !== "") lines.push("");
+      lines.push(`<b>[${section}]</b>`);
+      lastSection = section;
+    }
+    const val = getConfigValue(field.path);
+    const key = field.path.includes(".") ? field.path.split(".").slice(1).join(".") : field.path;
+    lines.push(`<code>${escapeHtml(key)}</code> = <b>${escapeHtml(formatValue(val))}</b>`);
+  }
+
+  lines.push("");
+  lines.push("<i>Gunakan /menu untuk interface interaktif.</i>");
+  await sendTelegramMessage(lines.join("\n"));
+}
+
+async function handleGet(args: string[]): Promise<void> {
+  if (args.length < 1) {
+    await sendTelegramMessage("⚠️ Penggunaan: <code>/get &lt;field&gt;</code>");
+    return;
+  }
+  const path = args[0];
+  const field = EDITABLE_FIELDS.find(f => f.path === path);
+  if (!field) {
+    await sendTelegramMessage(`⚠️ Field <code>${escapeHtml(path)}</code> tidak ditemukan.\nGunakan /config untuk daftar field.`);
+    return;
+  }
+  const val = getConfigValue(path);
+  await sendTelegramMessage(
+    `<b>${escapeHtml(path)}</b> = <code>${escapeHtml(formatValue(val))}</code>\n<i>${escapeHtml(field.description)}</i>`
+  );
+}
+
+async function handleSet(args: string[]): Promise<void> {
+  if (args.length < 2) {
+    await sendTelegramMessage("⚠️ Penggunaan: <code>/set &lt;field&gt; &lt;value&gt;</code>");
+    return;
+  }
+  const path = args[0];
+  const value = args.slice(1).join(" ");
+  const result = setConfigValue(path, value);
+  if (result.ok) {
+    await sendTelegramMessage(`${result.message}\n<i>Berlaku di siklus berikutnya.</i>`);
+    log.success(`[telegramBot] Config diubah via /set: ${path} = ${value}`);
+  } else {
+    await sendTelegramMessage(`❌ ${escapeHtml(result.message)}`);
+  }
+}
+
+// ─── Callback query handler ───────────────────────────────────────────────────
+
+async function handleCallbackQuery(
+  cbq: TelegramCallbackQuery,
+  chatId: string
+): Promise<void> {
+  const data = cbq.data ?? "";
+  const session = getSession(chatId);
+
+  if (data === "noop") {
+    await answerCallbackQuery(cbq.id);
+    return;
+  }
+
+  if (data === "close") {
+    session.awaitingField = null;
+    if (session.menuMessageId) {
+      await editMessageText(session.menuMessageId, "✅ Menu ditutup.");
+    }
+    session.menuMessageId = null;
+    await answerCallbackQuery(cbq.id, "Menu ditutup");
+    return;
+  }
+
+  if (data.startsWith("set:")) {
+    const path = data.slice(4);
+    const field = EDITABLE_FIELDS.find(f => f.path === path);
+    if (!field) {
+      await answerCallbackQuery(cbq.id, "Field tidak valid");
+      return;
+    }
+
+    // Update menuMessageId dari pesan callback kalau belum ada
+    if (cbq.message?.message_id && !session.menuMessageId) {
+      session.menuMessageId = cbq.message.message_id;
+    }
+
+    // Alihkan target (bisa menimpa field lama)
+    session.awaitingField = path;
+    await renderMenu(session);
+    await answerCallbackQuery(cbq.id);
+    return;
+  }
+
+  await answerCallbackQuery(cbq.id);
+}
+
+// ─── Message handler ──────────────────────────────────────────────────────────
+
+async function handleMessage(msg: TelegramMessage, chatId: string): Promise<void> {
+  const text = msg.text?.trim() ?? "";
+  const session = getSession(chatId);
+
+  // Cek apakah sedang menunggu input nilai
+  if (session.awaitingField && !text.startsWith("/")) {
+    const field = session.awaitingField;
+    const result = setConfigValue(field, text);
+
+    if (result.ok) {
+      log.success(`[telegramBot] Config diubah via menu: ${field} = ${text}`);
+      await sendTelegramMessage(`${result.message}\n<i>Berlaku di siklus berikutnya.</i>`);
+    } else {
+      await sendTelegramMessage(`❌ ${escapeHtml(result.message)}`);
+    }
+
+    // Reset awaiting dan render ulang menu (loop)
+    session.awaitingField = null;
+    await renderMenu(session);
+    return;
+  }
+
+  // Hapus @botname dari command
+  const normalized = text.replace(/@\w+/, "");
+  const parts = normalized.split(/\s+/).filter(Boolean);
+  const command = parts[0]?.toLowerCase();
+  const args = parts.slice(1);
+
+  if (!command) return;
+
+  log.info(`[telegramBot] Command dari ${chatId}: ${text}`);
+
+  if (command === "/menu") {
+    // Reset session menu baru
+    session.awaitingField = null;
+    session.menuMessageId = null;
+    await renderMenu(session);
+  } else if (command === "/cancel") {
+    if (session.awaitingField) {
+      session.awaitingField = null;
+      await renderMenu(session);
+    } else {
+      await sendTelegramMessage("Tidak ada operasi yang dibatalkan.");
+    }
+  } else if (command === "/help") {
+    await handleHelp();
+  } else if (command === "/config") {
+    await handleConfig();
+  } else if (command === "/get") {
+    await handleGet(args);
+  } else if (command === "/set") {
+    await handleSet(args);
+  } else {
+    await sendTelegramMessage(`❓ Command tidak dikenal: <code>${escapeHtml(command)}</code>\nGunakan /help atau /menu.`);
+  }
+}
+
+// ─── Long-polling loop ────────────────────────────────────────────────────────
+
+export async function startTelegramBot(): Promise<void> {
+  if (!config.telegram.enabled || !config.telegram.botToken || !config.telegram.chatId) {
+    log.info("[telegramBot] Telegram tidak aktif, bot command tidak dijalankan.");
+    return;
+  }
+
+  const botToken = config.telegram.botToken;
+  const allowedChatId = String(config.telegram.chatId);
+
+  log.success("[telegramBot] Bot command aktif, mendengarkan pesan...");
+
+  let offset = 0;
+
+  while (true) {
+    try {
+      const url =
+        `https://api.telegram.org/bot${botToken}/getUpdates` +
+        `?offset=${offset}&timeout=30&allowed_updates=["message","callback_query"]`;
+
+      const res = await fetch(url, { signal: AbortSignal.timeout(40_000) });
+
+      if (!res.ok) {
+        log.warn(`[telegramBot] getUpdates HTTP ${res.status}, retry...`);
+        await new Promise(r => setTimeout(r, 5_000));
+        continue;
+      }
+
+      const data = (await res.json()) as GetUpdatesResponse;
+      if (!data.ok || !data.result.length) continue;
+
+      for (const update of data.result) {
+        offset = update.update_id + 1;
+
+        // Handle callback_query (klik tombol)
+        if (update.callback_query) {
+          const cbq = update.callback_query;
+          const chatId = String(cbq.message?.chat.id ?? cbq.from.id);
+          if (chatId !== allowedChatId) {
+            await answerCallbackQuery(cbq.id);
+            continue;
+          }
+          await handleCallbackQuery(cbq, chatId);
+          continue;
+        }
+
+        // Handle message
+        const msg = update.message;
+        if (!msg?.text) continue;
+
+        const chatId = String(msg.chat.id);
+        if (chatId !== allowedChatId) continue;
+
+        await handleMessage(msg, chatId);
+      }
+    } catch (err) {
+      log.error("[telegramBot] Error saat polling", err);
+      await new Promise(r => setTimeout(r, 5_000));
+    }
+  }
+}

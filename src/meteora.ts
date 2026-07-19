@@ -32,7 +32,10 @@ export async function fetchPools(): Promise<MeteoraPool[]> {
 
   let res: Response;
   try {
-    res = await fetch(url, { headers: { "Content-Type": "application/json" } });
+    res = await fetch(url, {
+      headers: { "Content-Type": "application/json" },
+      signal: AbortSignal.timeout(10_000),
+    });
   } catch (err) {
     log.error("[meteora] Network error saat fetch pools", err);
     return [];

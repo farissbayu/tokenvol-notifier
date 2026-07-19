@@ -6,6 +6,7 @@ import { fetchTokenTotalTvl } from "./dlmmPools";
 import { fetchTopHolders } from "./holders";
 import { passesAlertCriteria, emitAlert } from "./alert";
 import { sendBatchedAlerts } from "./telegram";
+import { startTelegramBot } from "./telegramBot";
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -144,6 +145,9 @@ async function main(): Promise<void> {
     log.info("\n[index] SIGINT diterima. Berhenti...");
     process.exit(0);
   });
+
+  // Jalankan bot command Telegram paralel (fire-and-forget)
+  startTelegramBot().catch(err => log.error("[index] telegramBot crash", err));
 
   // Main loop — interval dihitung dari AKHIR siklus
   while (true) {
