@@ -155,17 +155,55 @@ async function renderMenu(session: Session): Promise<void> {
 
 async function handleHelp(): Promise<void> {
   const text = [
-    "<b>📋 Command yang tersedia:</b>",
+    "🤖 <b>Token Volume Notifier</b>",
     "",
-    "<b>/menu</b> — buka menu interaktif untuk ubah config",
-    "<b>/config</b> — tampilkan semua nilai config",
-    "<b>/get &lt;field&gt;</b> — lihat nilai satu field",
-    "<b>/set &lt;field&gt; &lt;value&gt;</b> — ubah nilai field",
-    "<b>/help</b> — tampilkan pesan ini",
+    "Bot pemantau token Solana dengan volume tinggi di pool Meteora DLMM.",
     "",
-    "<b>Contoh:</b>",
-    "<code>/set alert.volume5mThreshold 30000</code>",
-    "<code>/set meteora.minMarketCap null</code>",
+    "─────────────────────",
+    "⚙️ <b>Cara Kerja</b>",
+    "",
+    "1. Tiap interval, ambil pool trending dari Meteora DLMM discovery",
+    "2. Saring berdasarkan umur token, market cap, holder, TVL, dll (bisa diatur)",
+    "3. Cek <code>volume_5m</code> dari GMGN — jika ≥ threshold → kandidat alert",
+    "4. Perkaya data: total TVL semua pool DLMM, rasio TVL/MCap, deteksi posisi Meteora DLMM di top-20 holder",
+    "5. Kirim semua token yang lolos sebagai satu notifikasi batch di akhir siklus",
+    "",
+    "─────────────────────",
+    "📋 <b>Daftar Command</b>",
+    "",
+    "<b>/help</b>",
+    "  Tampilkan panduan ini.",
+    "",
+    "<b>/menu</b>",
+    "  Buka menu interaktif untuk mengubah config.",
+    "  Cara pakai: klik field yang ingin diubah → kirim nilai baru → menu otomatis",
+    "  tampil kembali (loop). Klik <i>❌ Close Menu</i> untuk menutup.",
+    "",
+    "<b>/config</b>",
+    "  Tampilkan semua nilai config saat ini dalam format teks.",
+    "",
+    "<b>/get &lt;field&gt;</b>",
+    "  Lihat nilai satu field config beserta deskripsinya.",
+    "  Contoh: <code>/get alert.volume5mThreshold</code>",
+    "",
+    "<b>/set &lt;field&gt; &lt;value&gt;</b>",
+    "  Ubah nilai satu field config langsung tanpa membuka menu.",
+    "  Gunakan <code>null</code> untuk field opsional (artinya: tanpa batas).",
+    "  Contoh:",
+    "  <code>/set alert.volume5mThreshold 30000</code>",
+    "  <code>/set meteora.timeframe 5m</code>",
+    "  <code>/set meteora.minMarketCap null</code>",
+    "  <code>/set debug true</code>",
+    "",
+    "<b>/cancel</b>",
+    "  Batalkan input nilai saat sedang menunggu di mode menu.",
+    "",
+    "─────────────────────",
+    "📝 <b>Catatan</b>",
+    "",
+    "• Perubahan config berlaku di siklus screening berikutnya.",
+    "• Semua perubahan otomatis tersimpan ke <code>config.json</code>.",
+    "• Gunakan <b>/config</b> untuk melihat semua field yang bisa diubah.",
   ].join("\n");
   await sendTelegramMessage(text);
 }
@@ -239,9 +277,10 @@ async function handleCallbackQuery(
   }
 
   if (data === "close") {
+    const targetMsgId = cbq.message?.message_id ?? session.menuMessageId;
     session.awaitingField = null;
-    if (session.menuMessageId) {
-      await editMessageText(session.menuMessageId, "✅ Menu ditutup.");
+    if (targetMsgId) {
+      await editMessageText(targetMsgId, "✅ Menu ditutup.");
     }
     session.menuMessageId = null;
     await answerCallbackQuery(cbq.id, "Menu ditutup");
@@ -256,8 +295,8 @@ async function handleCallbackQuery(
       return;
     }
 
-    // Update menuMessageId dari pesan callback kalau belum ada
-    if (cbq.message?.message_id && !session.menuMessageId) {
+    // Selalu sinkronkan menuMessageId dari pesan callback
+    if (cbq.message?.message_id) {
       session.menuMessageId = cbq.message.message_id;
     }
 

@@ -10,7 +10,9 @@ function toNum(v: string | number | undefined | null): number {
   return isNaN(n) ? 0 : n;
 }
 
-export async function fetchTokenInfo(mint: string): Promise<GmgnTokenInfo | null> {
+export async function fetchTokenInfo(
+  mint: string,
+): Promise<GmgnTokenInfo | null> {
   const { baseUrl, chain } = config.gmgn;
   const timestamp = Math.floor(Date.now() / 1000);
   const clientId = crypto.randomUUID();
@@ -27,13 +29,15 @@ export async function fetchTokenInfo(mint: string): Promise<GmgnTokenInfo | null
           "X-APIKEY": config.gmgnApiKey,
           "Content-Type": "application/json",
         },
-        signal: AbortSignal.timeout(3_000),
+        signal: AbortSignal.timeout(5_000),
       }),
     (res) => res.json() as Promise<GmgnResponse>,
-    mint
+    mint,
   );
 
-  log.debug(`[gmgn] fetchTokenInfo selesai dalam ${Date.now() - tStart}ms untuk ${mint.slice(0, 8)}...`);
+  log.debug(
+    `[gmgn] fetchTokenInfo selesai dalam ${Date.now() - tStart}ms untuk ${mint.slice(0, 8)}...`,
+  );
 
   if (!result) return null;
 
@@ -80,8 +84,12 @@ export async function fetchTokenInfo(mint: string): Promise<GmgnTokenInfo | null
       dev_team_hold_rate: toNum(s["dev_team_hold_rate"]),
       bot_degen_rate: toNum(s["bot_degen_rate"]),
       fresh_wallet_rate: toNum(s["fresh_wallet_rate"]),
-      bundler_trader_amount_rate: toNum(s["bundler_trader_amount_rate"] ?? s["top_bundler_trader_percentage"]),
-      rat_trader_amount_rate: toNum(s["rat_trader_amount_rate"] ?? s["top_rat_trader_percentage"]),
+      bundler_trader_amount_rate: toNum(
+        s["bundler_trader_amount_rate"] ?? s["top_bundler_trader_percentage"],
+      ),
+      rat_trader_amount_rate: toNum(
+        s["rat_trader_amount_rate"] ?? s["top_rat_trader_percentage"],
+      ),
     },
   };
 

@@ -41,15 +41,15 @@ export function passesAlertCriteria(pool: MeteoraPool, gmgn: GmgnTokenInfo): Ale
   const mint = pool.token_x.address;
   const vol5m = gmgn.price?.volume_5m ?? 0;
 
-  if (vol5m < config.volume5mThreshold) {
+  if (vol5m < config.alert.volume5mThreshold) {
     return {
       pass: false,
-      reason: `volume_5m ${fmtUsdSimple(vol5m)} < threshold ${fmtUsdSimple(config.volume5mThreshold)}`,
+      reason: `volume_5m ${fmtUsdSimple(vol5m)} < threshold ${fmtUsdSimple(config.alert.volume5mThreshold)}`,
     };
   }
 
   const lastAlert = cooldownMap.get(mint) ?? 0;
-  const remaining = config.alertCooldownMs - (Date.now() - lastAlert);
+  const remaining = config.alert.cooldownMs - (Date.now() - lastAlert);
   if (remaining > 0) {
     const sisaMenit = Math.ceil(remaining / 60_000);
     return {

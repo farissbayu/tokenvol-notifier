@@ -209,8 +209,8 @@ export function persistConfig(): void {
     debug: config.debug,
     pollIntervalMs: config.pollIntervalMs,
     alert: {
-      volume5mThreshold: config.volume5mThreshold,
-      cooldownMs: config.alertCooldownMs,
+      volume5mThreshold: config.alert.volume5mThreshold,
+      cooldownMs: config.alert.cooldownMs,
     },
     meteora: {
       pageSize: config.meteora.pageSize,
@@ -270,8 +270,10 @@ export const config = {
 
   pollIntervalMs: getNum(cfg, "pollIntervalMs", 60_000),
 
-  volume5mThreshold: getNum(alertCfg, "volume5mThreshold", 50_000),
-  alertCooldownMs: getNum(alertCfg, "cooldownMs", 900_000),
+  alert: {
+    volume5mThreshold: getNum(alertCfg, "volume5mThreshold", 50_000),
+    cooldownMs: getNum(alertCfg, "cooldownMs", 900_000),
+  },
 
   helius: {
     rpcUrl: `https://mainnet.helius-rpc.com/?api-key=${heliusApiKey}`,

@@ -132,9 +132,9 @@ async function main(): Promise<void> {
 
   log.section(
     `Token Volume Notifier aktif` +
-    `\n  threshold volume_5m : $${config.volume5mThreshold.toLocaleString()}` +
+    `\n  threshold volume_5m : $${config.alert.volume5mThreshold.toLocaleString()}` +
     `\n  poll interval       : ${config.pollIntervalMs / 1000}s` +
-    `\n  alert cooldown      : ${config.alertCooldownMs / 60_000}m` +
+    `\n  alert cooldown      : ${config.alert.cooldownMs / 60_000}m` +
     `\n  timeframe Meteora   : ${config.meteora.timeframe}` +
     `\n  token age range     : ${ageRange}` +
     `\n  market cap range    : ${mcRange}`
