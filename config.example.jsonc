@@ -1,4 +1,7 @@
 {
+  // Aktifkan log timing detail untuk debugging performa
+  "debug": false,
+
   // Jeda antar siklus polling (ms). Sebaiknya > durasi satu siklus penuh.
   "pollIntervalMs": 60000,
 
@@ -67,5 +70,11 @@
   "gmgn": {
     // Jeda minimum antar request ke GMGN API (ms). Jangan di bawah 2500.
     "requestDelayMs": 2500
+  },
+
+  "telegram": {
+    // Set true untuk aktifkan notifikasi Telegram.
+    // Butuh TELEGRAM_BOT_TOKEN & TELEGRAM_CHAT_ID di .env.
+    "enabled": false
   }
 }

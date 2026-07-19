@@ -8,6 +8,7 @@ const YELLOW = "\x1b[33m";
 const CYAN = "\x1b[36m";
 const MAGENTA = "\x1b[35m";
 const WHITE = "\x1b[37m";
+const GRAY = "\x1b[90m";
 
 function timestamp(): string {
   return new Date().toISOString().replace("T", " ").slice(0, 19);
@@ -42,5 +43,17 @@ export const log = {
 
   section(msg: string) {
     console.log(`\n${BOLD}${YELLOW}▶ ${msg}${R}`);
+  },
+
+  /**
+   * Log timing/debug — hanya tampil jika config.debug = true.
+   * Lazy-import config untuk hindari circular dependency.
+   */
+  debug(msg: string) {
+    // Lazy require supaya tidak ada circular import saat modul pertama kali dimuat
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const cfg = require("./config").config as { debug: boolean };
+    if (!cfg.debug) return;
+    console.log(`${GRAY}[${timestamp()}] ⏱ ${msg}${R}`);
   },
 };

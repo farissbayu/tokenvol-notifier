@@ -5,6 +5,7 @@ import { fetchTokenInfo } from "./gmgn";
 import { fetchTokenTotalTvl } from "./dlmmPools";
 import { fetchTopHolders } from "./holders";
 import { passesAlertCriteria, emitAlert } from "./alert";
+import { sendBatchedAlerts } from "./telegram";
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -50,14 +51,21 @@ async function runCycle(): Promise<void> {
   log.info(`[index] ${filteredPools.length} token lolos filter age dari ${uniquePools.length} unik (${pools.length} pool total)`);
 
   // 2. Untuk tiap token unik, ambil info GMGN dan evaluasi
+  const telegramBlocks: string[] = [];
+  const tCycle = Date.now();
+
   for (let i = 0; i < filteredPools.length; i++) {
     const pool = filteredPools[i];
     const mint = pool.token_x.address;
     const symbol = pool.token_x.symbol || mint.slice(0, 8);
+    const tToken = Date.now();
 
     log.info(`[index] (${i + 1}/${filteredPools.length}) Cek ${symbol} — ${mint}`);
 
+    const tGmgn = Date.now();
     const gmgn = await fetchTokenInfo(mint);
+    log.debug(`[index] ${symbol} gmgn selesai dalam ${Date.now() - tGmgn}ms`);
+
     if (!gmgn) {
       log.warn(`[index] Lewati ${symbol} — gagal ambil data GMGN`);
       continue;
@@ -67,20 +75,37 @@ async function runCycle(): Promise<void> {
     const check = passesAlertCriteria(pool, gmgn);
     if (!check.pass) {
       log.info(`[index] Skip ${symbol} — ${check.reason}`);
+      log.debug(`[index] ${symbol} total (skip) ${Date.now() - tToken}ms`);
       continue;
     }
 
     // Enrichment: total TVL semua pool DLMM (hanya jika lolos)
+    const tDlmm = Date.now();
     const enrichment = await fetchTokenTotalTvl(mint, pool.token_x.market_cap);
+    log.debug(`[index] ${symbol} dlmm selesai dalam ${Date.now() - tDlmm}ms`);
 
     // Enrichment: top 20 holders + deteksi Meteora DLMM via pool address set (2 RPC call)
+    const tHolders = Date.now();
     const poolAddressSet = new Set(enrichment?.poolAddresses ?? []);
     const topHolders = await fetchTopHolders(mint, poolAddressSet);
+    log.debug(`[index] ${symbol} holders selesai dalam ${Date.now() - tHolders}ms`);
 
-    emitAlert(pool, gmgn, enrichment, topHolders);
+    log.debug(`[index] ${symbol} total (alert) ${Date.now() - tToken}ms`);
+
+    // Cetak ke terminal + kumpulkan HTML untuk Telegram
+    const html = emitAlert(pool, gmgn, enrichment, topHolders);
+    telegramBlocks.push(html);
   }
 
-  log.success(`[index] Siklus selesai. ${filteredPools.length} token dicek.`);
+  const cycleMs = Date.now() - tCycle;
+  log.success(`[index] Siklus selesai. ${filteredPools.length} token dicek, ${telegramBlocks.length} alert.`);
+  log.debug(`[index] Total waktu siklus: ${cycleMs}ms`);
+
+  // 3. Kirim batch Telegram di akhir siklus (kalau ada yang lolos)
+  if (telegramBlocks.length > 0) {
+    const header = `🚨 <b>${telegramBlocks.length} token memenuhi kriteria</b>`;
+    await sendBatchedAlerts(header, telegramBlocks);
+  }
 }
 
 async function main(): Promise<void> {

@@ -17,9 +17,11 @@ const EXAMPLE_PATH = resolve(import.meta.dir, "../config.example.jsonc");
 
 function stripJsoncComments(src: string): string {
   // Hapus komentar // (single-line) dan /* */ (multi-line)
+  // lalu hapus trailing comma sebelum } atau ] (tidak valid di JSON standar)
   return src
     .replace(/\/\*[\s\S]*?\*\//g, "")
-    .replace(/\/\/[^\n]*/g, "");
+    .replace(/\/\/[^\n]*/g, "")
+    .replace(/,(\s*[}\]])/g, "$1");
 }
 
 function loadJsonc(path: string): unknown {
@@ -95,6 +97,9 @@ const cfg = raw as Record<string, unknown>;
 const alertCfg = getObj(cfg, "alert");
 const meteoraCfg = getObj(cfg, "meteora");
 const gmgnCfg = getObj(cfg, "gmgn");
+const telegramCfg = cfg["telegram"] && typeof cfg["telegram"] === "object" && !Array.isArray(cfg["telegram"])
+  ? cfg["telegram"] as Record<string, unknown>
+  : {} as Record<string, unknown>;
 
 // ─── Konstanta hardcoded ─────────────────────────────────────────────────────
 
@@ -104,6 +109,8 @@ const heliusApiKey = requireEnv("HELIUS_API_KEY");
 // ─── Config object (bentuk identik dengan sebelumnya) ────────────────────────
 
 export const config = {
+  debug: getBool(cfg, "debug", false),
+
   gmgnApiKey: requireEnv("GMGN_API_KEY"),
 
   pollIntervalMs: getNum(cfg, "pollIntervalMs", 60_000),
@@ -155,4 +162,21 @@ export const config = {
     chain: "sol",
     requestDelayMs: getNum(gmgnCfg, "requestDelayMs", 2_500),
   },
+
+  // Telegram — token/chat_id dari .env, enabled dari config.jsonc
+  telegram: (() => {
+    const enabled = getBool(telegramCfg, "enabled", false);
+    const botToken = process.env["TELEGRAM_BOT_TOKEN"] ?? null;
+    const chatId = process.env["TELEGRAM_CHAT_ID"] ?? null;
+
+    if (enabled && (!botToken || !chatId)) {
+      console.warn(
+        "[config] telegram.enabled=true tapi TELEGRAM_BOT_TOKEN atau TELEGRAM_CHAT_ID kosong di .env.\n" +
+        "         Telegram dinonaktifkan otomatis."
+      );
+      return { enabled: false, botToken: null, chatId: null };
+    }
+
+    return { enabled, botToken, chatId };
+  })(),
 } as const;

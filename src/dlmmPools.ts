@@ -11,6 +11,9 @@ function getAddress(token: DlmmPool["token_x"]): string {
 async function fetchPage(mint: string, page: number): Promise<DlmmPoolsResponse | null> {
   const url = `${DLMM_BASE_URL}?page=${page}&page_size=${PAGE_SIZE}&query=${mint}`;
 
+  const tStart = Date.now();
+  log.debug(`[dlmmPools] ${mint.slice(0, 8)}... fetch page ${page}`);
+
   let res: Response;
   try {
     res = await fetch(url, { headers: { "Content-Type": "application/json" } });
@@ -18,6 +21,8 @@ async function fetchPage(mint: string, page: number): Promise<DlmmPoolsResponse 
     log.error(`[dlmmPools] Network error (page=${page})`, err);
     return null;
   }
+
+  log.debug(`[dlmmPools] ${mint.slice(0, 8)}... page ${page} HTTP ${res.status} dalam ${Date.now() - tStart}ms`);
 
   if (!res.ok) {
     log.error(`[dlmmPools] HTTP ${res.status} untuk mint ${mint} (page=${page})`);
@@ -40,6 +45,9 @@ export async function fetchTokenTotalTvl(
   mint: string,
   marketCap: number
 ): Promise<TokenEnrichment | null> {
+  const tStart = Date.now();
+  log.debug(`[dlmmPools] ${mint.slice(0, 8)}... fetchTokenTotalTvl mulai`);
+
   const first = await fetchPage(mint, 1);
   if (!first) return null;
 
@@ -66,10 +74,12 @@ export async function fetchTokenTotalTvl(
   }, 0);
 
   const tvlMcapRatio = marketCap > 0 ? totalTvl / marketCap : 0;
+  const totalMs = Date.now() - tStart;
 
   log.info(
     `[dlmmPools] ${mint.slice(0, 8)}... — ${matched.length} pool, TVL total $${totalTvl.toFixed(2)}, rasio ${(tvlMcapRatio * 100).toFixed(2)}%`
   );
+  log.debug(`[dlmmPools] ${mint.slice(0, 8)}... selesai dalam ${totalMs}ms (${first.pages} halaman, ${allPools.length} pool raw, ${matched.length} match)`);
 
   return {
     totalTvl,

@@ -36,8 +36,12 @@ export async function fetchTopHolders(
   mint: string,
   poolAddresses: Set<string>
 ): Promise<TopHoldersResult | null> {
+  const tStart = Date.now();
+  log.debug(`[holders] ${mint.slice(0, 8)}... fetchTopHolders mulai`);
+
   try {
     // 1. Ambil 20 token account terbesar
+    const t1 = Date.now();
     const largestResult = await rpcCall<{
       value: Array<{
         address: string;
@@ -47,6 +51,7 @@ export async function fetchTopHolders(
         uiAmountString: string;
       }>;
     }>("getTokenLargestAccounts", [mint]);
+    log.debug(`[holders] ${mint.slice(0, 8)}... getTokenLargestAccounts ${Date.now() - t1}ms`);
 
     const largest = largestResult.value;
     if (!largest || largest.length === 0) {
@@ -57,11 +62,13 @@ export async function fetchTopHolders(
     const tokenAccounts = largest.map((a) => a.address);
 
     // 2. Resolve owner wallet untuk tiap token account
+    const t2 = Date.now();
     const accountsInfo = await rpcCall<{
       value: Array<{
         data?: { parsed?: { info?: { owner?: string } } };
       } | null>;
     }>("getMultipleAccounts", [tokenAccounts, { encoding: "jsonParsed" }]);
+    log.debug(`[holders] ${mint.slice(0, 8)}... getMultipleAccounts (owners) ${Date.now() - t2}ms`);
 
     const owners: (string | null)[] = accountsInfo.value.map((info) => {
       return info?.data?.parsed?.info?.owner ?? null;
@@ -84,6 +91,7 @@ export async function fetchTopHolders(
       .filter((h) => h.label === "Meteora DLMM")
       .map((h) => h.rank);
 
+    const totalMs = Date.now() - tStart;
     log.info(
       `[holders] ${mint.slice(0, 8)}... — Meteora DLMM di top20: ${
         meteoraRanks.length > 0
@@ -91,6 +99,7 @@ export async function fetchTopHolders(
           : "tidak ada"
       }`
     );
+    log.debug(`[holders] ${mint.slice(0, 8)}... selesai dalam ${totalMs}ms (2 RPC call)`);
 
     return {
       hasMeteoraDlmm: meteoraRanks.length > 0,

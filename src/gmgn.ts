@@ -17,6 +17,9 @@ export async function fetchTokenInfo(mint: string): Promise<GmgnTokenInfo | null
 
   const url = `${baseUrl}?chain=${chain}&address=${mint}&timestamp=${timestamp}&client_id=${clientId}`;
 
+  const tStart = Date.now();
+  log.debug(`[gmgn] fetchTokenInfo mulai untuk ${mint.slice(0, 8)}...`);
+
   const result = await rateLimitedRequest<GmgnResponse>(
     () =>
       fetch(url, {
@@ -28,6 +31,8 @@ export async function fetchTokenInfo(mint: string): Promise<GmgnTokenInfo | null
     (res) => res.json() as Promise<GmgnResponse>,
     mint
   );
+
+  log.debug(`[gmgn] fetchTokenInfo selesai dalam ${Date.now() - tStart}ms untuk ${mint.slice(0, 8)}...`);
 
   if (!result) return null;
 
