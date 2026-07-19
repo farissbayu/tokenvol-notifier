@@ -52,6 +52,13 @@ export async function fetchTokenInfo(
   const p = raw.price ?? {};
   const s = raw.stat ?? {};
 
+  // Hitung market cap: circulating_supply × current price
+  const circulatingSupply = toNum(raw.circulating_supply as string | number | undefined);
+  const currentPrice = toNum(p["price"]);
+  const marketCap = circulatingSupply > 0 && currentPrice > 0
+    ? circulatingSupply * currentPrice
+    : 0;
+
   // Normalisasi: semua field numerik yang datang sebagai string di-parseFloat
   const tokenInfo: GmgnTokenInfo = {
     address: raw.address ?? mint,
@@ -64,6 +71,7 @@ export async function fetchTokenInfo(
     total_fee: toNum(raw.total_fee),
     creation_timestamp: raw.creation_timestamp ?? 0,
     sniper_count: toNum(raw.sniper_count),
+    marketCap,
     price: {
       volume_1m: toNum(p["volume_1m"]),
       volume_5m: toNum(p["volume_5m"]),

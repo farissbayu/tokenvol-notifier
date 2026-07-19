@@ -208,6 +208,7 @@ export function persistConfig(): void {
   const data = {
     debug: config.debug,
     pollIntervalMs: config.pollIntervalMs,
+    watchIntervalMs: config.watchIntervalMs,
     alert: {
       volume5mThreshold: config.alert.volume5mThreshold,
       cooldownMs: config.alert.cooldownMs,
@@ -269,6 +270,7 @@ export const config = {
   gmgnApiKey: requireEnv("GMGN_API_KEY"),
 
   pollIntervalMs: getNum(cfg, "pollIntervalMs", 60_000),
+  watchIntervalMs: getNum(cfg, "watchIntervalMs", 300_000),
 
   alert: {
     volume5mThreshold: getNum(alertCfg, "volume5mThreshold", 50_000),

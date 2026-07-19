@@ -71,8 +71,22 @@ export interface GmgnTokenInfo {
   total_fee: number;
   creation_timestamp: number; // unix seconds
   sniper_count: number;
+  marketCap: number;          // dihitung: circulating_supply × price.price
   price: GmgnPrice;
   stat: GmgnStat;
+}
+
+// ─── Watch ────────────────────────────────────────────────────────────────────
+
+export interface WatchEntry {
+  mint: string;
+  symbol: string;
+  startVolume5m: number;
+  startMarketCap: number;
+  startPrice: number;
+  startTime: number;       // Date.now() saat /watch dimulai
+  lastVolume5m: number;
+  lastMarketCap: number;
 }
 
 // ─── DLMM Pools (enrichment TVL) ────────────────────────────────────────────
@@ -140,6 +154,7 @@ export interface GmgnResponse {
     total_fee?: string | number;
     creation_timestamp?: number;
     sniper_count?: number;
+    circulating_supply?: string | number;
     price?: Record<string, string | number>;
     stat?: Record<string, string | number>;
   } | null;

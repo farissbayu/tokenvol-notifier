@@ -5,8 +5,9 @@ import { fetchTokenInfo } from "./gmgn";
 import { fetchTokenTotalTvl } from "./dlmmPools";
 import { fetchTopHolders } from "./holders";
 import { passesAlertCriteria, emitAlert } from "./alert";
-import { sendBatchedAlerts } from "./telegram";
+import { sendBatchedAlerts, sendTelegramMessage } from "./telegram";
 import { startTelegramBot } from "./telegramBot";
+import { checkWatches } from "./watch";
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -134,6 +135,7 @@ async function main(): Promise<void> {
     `Token Volume Notifier aktif` +
     `\n  threshold volume_5m : $${config.alert.volume5mThreshold.toLocaleString()}` +
     `\n  poll interval       : ${config.pollIntervalMs / 1000}s` +
+    `\n  watch interval      : ${config.watchIntervalMs / 1000}s` +
     `\n  alert cooldown      : ${config.alert.cooldownMs / 60_000}m` +
     `\n  timeframe Meteora   : ${config.meteora.timeframe}` +
     `\n  token age range     : ${ageRange}` +
@@ -148,6 +150,26 @@ async function main(): Promise<void> {
 
   // Jalankan bot command Telegram paralel (fire-and-forget)
   startTelegramBot().catch(err => log.error("[index] telegramBot crash", err));
+
+  // Watch loop — terpisah dari screening, interval sendiri
+  const watchLoop = async () => {
+    while (true) {
+      await sleep(config.watchIntervalMs);
+      try {
+        const watchMsgs = await checkWatches();
+        for (const msg of watchMsgs) {
+          await sendTelegramMessage(msg);
+          log.success(`[watch] Notifikasi terkirim`);
+        }
+        if (watchMsgs.length === 0) {
+          log.debug(`[watch] Cek selesai, tidak ada yang mencapai threshold`);
+        }
+      } catch (err) {
+        log.error("[watch] Error saat checkWatches", err);
+      }
+    }
+  };
+  watchLoop().catch(err => log.error("[index] watchLoop crash", err));
 
   // Main loop — interval dihitung dari AKHIR siklus
   while (true) {

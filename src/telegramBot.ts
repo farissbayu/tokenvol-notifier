@@ -7,6 +7,7 @@ import {
   escapeHtml,
   type InlineKeyboard,
 } from "./telegram";
+import { addWatch, removeWatch, removeAllWatches, listWatches } from "./watch";
 import { log } from "./logger";
 
 // ─── Tipe Telegram API ────────────────────────────────────────────────────────
@@ -199,11 +200,26 @@ async function handleHelp(): Promise<void> {
     "  Batalkan input nilai saat sedang menunggu di mode menu.",
     "",
     "─────────────────────",
+    "👁 <b>Watch Token</b>",
+    "",
+    "<b>/watch &lt;tokenAddress&gt;</b>",
+    "  Mulai memantau volume_5m token. Bot akan catat volume &amp; market cap saat ini,",
+    "  lalu notifikasi saat volume turun ke ≤ 6.25% dari nilai awal.",
+    "  Contoh: <code>/watch Ge87EtsjwRQbHaqQmKRno69RFTwh9bfSsm99XNxTpump</code>",
+    "",
+    "<b>/unwatch &lt;tokenAddress&gt;</b>",
+    "  Hentikan pemantauan token sebelum threshold tercapai.",
+    "",
+    "<b>/watches</b>",
+    "  Lihat semua token yang sedang dipantau beserta progres volume-nya.",
+    "",
+    "─────────────────────",
     "📝 <b>Catatan</b>",
     "",
     "• Perubahan config berlaku di siklus screening berikutnya.",
     "• Semua perubahan otomatis tersimpan ke <code>config.json</code>.",
     "• Gunakan <b>/config</b> untuk melihat semua field yang bisa diubah.",
+    "• Daftar watch hilang jika bot di-restart (in-memory).",
   ].join("\n");
   await sendTelegramMessage(text);
 }
@@ -260,6 +276,104 @@ async function handleSet(args: string[]): Promise<void> {
   } else {
     await sendTelegramMessage(`❌ ${escapeHtml(result.message)}`);
   }
+}
+
+async function handleWatch(args: string[]): Promise<void> {
+  if (args.length < 1) {
+    await sendTelegramMessage("⚠️ Penggunaan: <code>/watch &lt;tokenAddress&gt;</code>");
+    return;
+  }
+  const mint = args[0].trim();
+  if (mint.length < 32 || mint.length > 44) {
+    await sendTelegramMessage("⚠️ Address tidak valid. Solana address harus 32-44 karakter.");
+    return;
+  }
+
+  await sendTelegramMessage(`⏳ Mengambil data baseline untuk <code>${mint.slice(0, 8)}...</code>`);
+  const result = await addWatch(mint);
+
+  if (!result.ok) {
+    await sendTelegramMessage(`❌ ${escapeHtml(result.message)}`);
+    return;
+  }
+
+  const e = result.entry!;
+  const stopAt = e.startVolume5m * 0.0625;
+  const text = [
+    `👁 <b>Watch dimulai: ${escapeHtml(e.symbol)}</b>`,
+    ``,
+    `<b>Mint:</b> <code>${e.mint}</code>`,
+    `<b>Volume 5m awal:</b> ${fmtUsdWatch(e.startVolume5m)}`,
+    `<b>Market cap awal:</b> ${fmtUsdWatch(e.startMarketCap)}`,
+    ``,
+    `Akan notifikasi saat volume ≤ <b>${fmtUsdWatch(stopAt)}</b> (6.25% dari awal).`,
+    ``,
+    `<a href="https://gmgn.ai/sol/token/${e.mint}">GMGN</a> · <a href="https://solscan.io/token/${e.mint}">Solscan</a>`,
+  ].join("\n");
+  await sendTelegramMessage(text);
+}
+
+async function handleUnwatch(args: string[]): Promise<void> {
+  if (args.length < 1) {
+    await sendTelegramMessage("⚠️ Penggunaan: <code>/unwatch &lt;tokenAddress&gt;</code>\nAtau: <code>/unwatch all</code> untuk hentikan semua.");
+    return;
+  }
+
+  if (args[0].toLowerCase() === "all") {
+    const count = removeAllWatches();
+    if (count === 0) {
+      await sendTelegramMessage("📭 Tidak ada watch yang aktif.");
+    } else {
+      await sendTelegramMessage(`✅ Semua watch dihentikan (<b>${count}</b> token).`);
+    }
+    return;
+  }
+
+  const mint = args[0].trim();
+  const result = removeWatch(mint);
+  if (result.ok) {
+    await sendTelegramMessage(`✅ Watch untuk <b>${escapeHtml(result.symbol)}</b> dihentikan.`);
+  } else {
+    await sendTelegramMessage(`⚠️ Token <code>${escapeHtml(mint.slice(0, 8))}...</code> tidak ada di daftar watch.`);
+  }
+}
+
+async function handleWatches(): Promise<void> {
+  const watches = listWatches();
+  if (watches.length === 0) {
+    await sendTelegramMessage("📭 Tidak ada token yang sedang di-watch.");
+    return;
+  }
+
+  const lines: string[] = [`👁 <b>Watch aktif (${watches.length})</b>`, ""];
+  for (const e of watches) {
+    const pct = e.startVolume5m > 0
+      ? `${((e.lastVolume5m / e.startVolume5m) * 100).toFixed(1)}%`
+      : "?%";
+    const dur = fmtDurWatch(Date.now() - e.startTime);
+    lines.push(
+      `<b>${escapeHtml(e.symbol)}</b> — ${dur} berjalan`,
+      `  vol awal: ${fmtUsdWatch(e.startVolume5m)} | sekarang: ${fmtUsdWatch(e.lastVolume5m)} (${pct})`,
+      `  stop at: ${fmtUsdWatch(e.startVolume5m * 0.0625)}`,
+      `  <code>${e.mint}</code>`,
+      "",
+    );
+  }
+  await sendTelegramMessage(lines.join("\n"));
+}
+
+function fmtUsdWatch(n: number): string {
+  if (n >= 1_000_000) return `$${(n / 1_000_000).toFixed(2)}M`;
+  if (n >= 1_000) return `$${(n / 1_000).toFixed(2)}K`;
+  return `$${n.toFixed(2)}`;
+}
+
+function fmtDurWatch(ms: number): string {
+  const totalMin = Math.floor(ms / 60_000);
+  if (totalMin < 60) return `${totalMin}m`;
+  const h = Math.floor(totalMin / 60);
+  const m = totalMin % 60;
+  return m > 0 ? `${h}h ${m}m` : `${h}h`;
 }
 
 // ─── Callback query handler ───────────────────────────────────────────────────
@@ -364,6 +478,12 @@ async function handleMessage(msg: TelegramMessage, chatId: string): Promise<void
     await handleGet(args);
   } else if (command === "/set") {
     await handleSet(args);
+  } else if (command === "/watch") {
+    await handleWatch(args);
+  } else if (command === "/unwatch") {
+    await handleUnwatch(args);
+  } else if (command === "/watches") {
+    await handleWatches();
   } else {
     await sendTelegramMessage(`❓ Command tidak dikenal: <code>${escapeHtml(command)}</code>\nGunakan /help atau /menu.`);
   }

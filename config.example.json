@@ -1,6 +1,7 @@
 {
   "debug": false,
-  "pollIntervalMs": 60000,
+  "pollIntervalMs": 180000,
+  "watchIntervalMs": 300000,
   "alert": {
     "volume5mThreshold": 50000,
     "cooldownMs": 900000
